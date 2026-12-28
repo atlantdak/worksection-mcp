@@ -61,6 +61,13 @@ This is the primary defense against a prompt-injection attempt that tries
 to talk the model into deleting data: by default the tool doesn't exist,
 and even when enabled it takes a second, explicit signal to act.
 
+## Settings
+
+Settings come from the environment or from `~/.worksection-mcp/.env`, never
+from a `.env` in the current directory. MCP clients start the server inside
+whatever project is open, so an untrusted repository could otherwise switch
+on destructive tools or redirect OAuth requests to another host.
+
 ## Filesystem
 
 No tool accepts an arbitrary path. File access is limited to two shapes:

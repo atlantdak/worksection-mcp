@@ -1,6 +1,6 @@
 [project]
 name = "worksection-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Model Context Protocol server for Worksection, over its API or an ordinary web sign-in"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,6 +13,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Libraries",
 ]
 dependencies = [
@@ -23,12 +24,12 @@ dependencies = [
     "cryptography>=42.0",
     "beautifulsoup4>=4.13",
     "playwright>=1.45",
-    "tzdata>=2024.1 ; sys_platform == 'win32'",
 ]
 
 [project.urls]
 Homepage = "https://github.com/atlantdak/worksection-mcp"
 Issues = "https://github.com/atlantdak/worksection-mcp/issues"
+Changelog = "https://github.com/atlantdak/worksection-mcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 worksection-mcp = "worksection_mcp.__main__:main"

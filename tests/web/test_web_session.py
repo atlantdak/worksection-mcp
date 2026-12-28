@@ -11,10 +11,10 @@ import pytest
 
 import worksection_mcp.__main__ as main_module
 from tests.web.fake import A, FakeSite, make_web
-from worksection_mcp.config import load_settings
+from worksection_mcp.config import CONFIG_FILE, Settings, load_settings
 from worksection_mcp.errors import ConfigurationError
 from worksection_mcp.preflight import check_configuration
-from worksection_mcp.server import call_tool_payload, create_context, list_tools_payload
+from worksection_mcp.server import call_tool_payload, create_context, list_tools_payload, run_tool
 from worksection_mcp.tooling import dispatch
 from worksection_mcp.web import login, protocol
 from worksection_mcp.web.client import WebClient, keep_signed_in
@@ -53,11 +53,35 @@ def test_the_mode_follows_what_is_configured(configured: dict[str, object], mode
     assert load_settings(worksection_account="acme", **configured).auth_mode == mode
 
 
-def test_the_account_and_time_zone_are_checked() -> None:
+def test_the_account_is_required() -> None:
     with pytest.raises(ConfigurationError, match="WORKSECTION_ACCOUNT is required"):
         load_settings()
-    with pytest.raises(ConfigurationError, match="WORKSECTION_TIMEZONE"):
-        load_settings(worksection_account="acme", worksection_timezone="Mars/Base")
+
+
+def test_the_env_file_of_an_open_project_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env").write_text("OAUTH_CLIENT_ID=x\nALLOW_DESTRUCTIVE_OPERATIONS=true\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setitem(Settings.model_config, "env_file", CONFIG_FILE)
+    assert CONFIG_FILE.is_absolute()
+    assert load_settings(worksection_account="acme").allow_destructive_operations is False
+
+
+async def test_dates_survive_a_clock_change_and_status_names_come_from_the_site(
+    tmp_path: Path,
+) -> None:
+    site = FakeSite()
+    # Midnight of 15 July where the summer offset is three hours, read with a winter offset of two.
+    site.tasks["1"]["dateend"] = 1784062800
+    task = await dispatch(make_web(site, tmp_path), "get_task", {"task_id": 1})
+    assert (task["due"], task["status"]) == ("2026-07-15", "Inbox")
+
+
+async def test_failures_are_marked_as_errors(tmp_path: Path) -> None:
+    context = make_web(FakeSite(), tmp_path)
+    assert (await run_tool(context, "get_projects", {}))[1] is False
+    assert (await run_tool(context, "get_task", {"task_id": 0}))[1] is True
 
 
 async def test_each_mode_lists_its_own_tools(tmp_path: Path) -> None:

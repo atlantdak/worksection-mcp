@@ -37,6 +37,7 @@ class WebClient:
         self._http: httpx.AsyncClient | None = None
         self._signed: dict[str, str] = {}
         self.directory = protocol.Directory()
+        self.clock_offset = 0
         self.user_id: int | None = None
         self._saved: dict[str, Any] = {}
         self._confirmed_at = 0.0
@@ -97,6 +98,7 @@ class WebClient:
         self._signed.update(protocol.signatures(answer.get("action", "")))
         config = await self._raw("GET", "/ajax/", "workspace_config:show")
         self.directory = protocol.directory(config.text)
+        self.clock_offset = protocol.clock_offset(config.text)
         self.user_id = self._saved.get("user_id")
         self._signed.update(protocol.session_signatures(config.text))
         self._signed.update(protocol.signatures(config.text))
