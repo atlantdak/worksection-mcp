@@ -6,6 +6,7 @@ import html
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from worksection_mcp.web.errors import ProtocolChanged
@@ -119,14 +120,27 @@ def _block(text: str, key: str, inner: str) -> Any:
 def directory(config: str) -> Directory:
     team = _block(config, "team", "name")
     tags = _block(config, "tags", "order")
+    # Tasks without a status of their own show this built-in one, in the user's language.
+    builtin = (v["name"] for v in tags.values() if v["id_group"] == 0 and v.get("id_type") == 9)
+    backlog = next(builtin, "Backlog")
     return Directory(
         people={int(k): {"name": v["name"], "email": v.get("email", "")} for k, v in team.items()},
         statuses={
-            0: "Беклог",
+            0: backlog,
             **{int(k): v["name"] for k, v in tags.items() if v["id_group"] == -1 and int(k) > 99},
         },
         labels={int(k): v["name"] for k, v in tags.items() if v["id_group"] != -1 and int(k) > 99},
     )
+
+
+def clock_offset(config: str) -> int:
+    """Seconds the account's clock is ahead of UTC, from the moment the server sent both."""
+    stamp = re.search(r"'date_sync_timestamp':(\d+)", config)
+    wall = re.search(r"'date_sync_time':\"([\d-]+ [\d:]+)\"", config)
+    if stamp is None or wall is None:
+        raise ProtocolChanged("the workspace config does not say what time it is")
+    moment = datetime.fromisoformat(wall.group(1)).replace(tzinfo=UTC)
+    return round(moment.timestamp()) - int(stamp.group(1))
 
 
 def subtasks(page: str) -> list[dict[str, Any]]:

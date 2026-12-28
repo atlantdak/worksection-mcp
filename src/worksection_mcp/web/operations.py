@@ -11,11 +11,10 @@ import asyncio
 import html
 import json
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
-from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
@@ -153,17 +152,19 @@ def _check_priority(priority: int | None) -> None:
 
 
 class WebOperations:
-    def __init__(
-        self, client: WebClient, timezone: ZoneInfo, workspace: Path | None = None
-    ) -> None:
+    def __init__(self, client: WebClient, workspace: Path | None = None) -> None:
         self.client = client
         self.workspace = workspace
-        self.timezone = timezone
         # One change at a time, so the before and after readings stay meaningful.
         self._writes = asyncio.Lock()
 
     def _day(self, stamp: int) -> str | None:
-        return datetime.fromtimestamp(stamp, self.timezone).date().isoformat() if stamp else None
+        """Dates arrive as local midnights. The two hours absorb a clock change between
+        that day and today, when the account's offset was read."""
+        if not stamp:
+            return None
+        local = stamp + self.client.clock_offset + 2 * 3600
+        return datetime.fromtimestamp(local, UTC).date().isoformat()
 
     def _pick_person(self, wanted: str | int) -> int:
         people = self.client.directory.people
@@ -254,9 +255,9 @@ class WebOperations:
             found[str(el["data-id"])] = {
                 "id": str(el["data-id"]),
                 "author": self._person(int(str(el.get("data-author") or 0))),
-                "at": datetime.fromtimestamp(
-                    int(str(el.get("data-dt") or 0)), self.timezone
-                ).isoformat(timespec="minutes"),
+                "at": datetime.fromtimestamp(int(str(el.get("data-dt") or 0)), UTC)
+                .astimezone()
+                .isoformat(timespec="minutes"),
                 "text": to_text(body) if body else "",
                 "files": _files(el),
             }

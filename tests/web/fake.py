@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,11 +19,14 @@ from worksection_mcp.web.client import WebClient
 from worksection_mcp.web.operations import WebOperations
 from worksection_mcp.web.store import SessionStore
 
+EPOCH = datetime(1970, 1, 1)
 A, B, C = "a" * 32, "b" * 32, "c" * 32
 CONFIG = (
     "{'team':{'5':{'name':\"Ann\",'email':\"ann@x.test\"},'6':{'name':\"Bob\",'email':\"\"}},"
-    "'tags':{'100':{'order':1,'name':\"Doing\",'id_group':-1},"
+    "'tags':{'2':{'order':0,'name':\"Inbox\",'id_group':0,'id_type':9},'100':{'order':1,'name':\"Doing\",'id_group':-1},"
     "'200':{'order':1,'name':\"IT\",'id_group':3}}}"
+    # The account's clock is two hours ahead of UTC.
+    "'date_sync_timestamp':1700000000,'date_sync_time':\"2023-11-15 00:13:20\""
     f"'default_hash':\"{A}\""
 )
 KEYS = "id_project id_parent id_parent_top id_user_to id_user_from id_stage class name status"
@@ -216,14 +220,10 @@ class FakeSite:
         return ""
 
     def dates(self, task: dict[str, Any], data: dict[str, str]) -> None:
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-
         for key, kinds in (("datestart", "2"), ("dateend", "12")):
             value = data[key] if data["is_term"] in kinds else ""
             moment = datetime.strptime(value, "%d.%m.%Y") if value else None
-            zone = ZoneInfo("Europe/Kyiv")
-            task[key] = int(moment.replace(tzinfo=zone).timestamp()) if moment else 0
+            task[key] = int((moment - EPOCH).total_seconds()) - 2 * 3600 if moment else 0
 
     def page(self, path: str, tid: str) -> str:
         children = {
@@ -261,7 +261,5 @@ def make_web(
     if signed_in:
         store.save({"usid": "old", "lang": "2"}, "UA", 5)
     client = WebClient(store, transport=httpx.MockTransport(site))
-    from zoneinfo import ZoneInfo
-
-    web = WebOperations(client, ZoneInfo("Europe/Kyiv"), settings.file_workspace_dir)
+    web = WebOperations(client, settings.file_workspace_dir)
     return ToolContext(settings=settings, client=WorksectionClient(settings, NoApiAuth()), web=web)

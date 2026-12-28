@@ -1,8 +1,9 @@
 """Validated runtime configuration.
 
-Environment variables are read without a prefix, so ``WORKSECTION_API_KEY``
-maps to :attr:`Settings.worksection_api_key` and ``ALLOW_DESTRUCTIVE_OPERATIONS``
-to :attr:`Settings.allow_destructive_operations`.
+Settings come from environment variables, or from lines of ``~/.worksection-mcp/.env``. They
+are read without a prefix, so ``WORKSECTION_API_KEY`` maps to
+:attr:`Settings.worksection_api_key` and ``ALLOW_DESTRUCTIVE_OPERATIONS`` to
+:attr:`Settings.allow_destructive_operations`.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,12 +24,17 @@ Backend = Literal["api", "web"]
 ACCOUNT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 MCP_RESPONSE_CAP_BYTES = 1_000_000
 
+# A fixed place, never the current directory: MCP clients start servers inside whatever
+# project is open, and that project's .env must not be able to redirect credentials or
+# switch on destructive tools.
+CONFIG_FILE = Path.home() / ".worksection-mcp" / ".env"
+
 
 class Settings(BaseSettings):
     """Every knob the server exposes, validated at load time."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=CONFIG_FILE,
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -53,9 +58,6 @@ class Settings(BaseSettings):
     fernet_key: SecretStr | None = None
 
     state_dir: Path = Path.home() / ".worksection-mcp"
-
-    # Used in web mode, where the site sends dates as moments in the account's time zone.
-    worksection_timezone: str = "Europe/Kyiv"
 
     allow_destructive_operations: bool = False
     file_workspace_dir: Path | None = None
@@ -83,15 +85,6 @@ class Settings(BaseSettings):
                 "(not a full hostname or URL)"
             )
         return normalised
-
-    @field_validator("worksection_timezone")
-    @classmethod
-    def _validate_timezone(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except (KeyError, ValueError, OSError):
-            raise ValueError("WORKSECTION_TIMEZONE must be a name such as Europe/Kyiv") from None
-        return value
 
     @field_validator("log_level")
     @classmethod

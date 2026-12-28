@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import mcp.types as types
 from mcp.server.lowlevel import Server
@@ -47,22 +46,29 @@ async def list_tools_payload(context: ToolContext) -> list[types.Tool]:
     ]
 
 
-async def call_tool_payload(
+async def run_tool(
     context: ToolContext, name: str, arguments: Mapping[str, Any] | None
-) -> list[types.TextContent]:
-    """Run one tool, converting every failure into a structured text block."""
+) -> tuple[list[types.TextContent], bool]:
+    """Run one tool. Returns its text blocks, and whether they describe a failure."""
     try:
         result = await dispatch(context, name, arguments)
     except KeyError:
         mode = context.settings.auth_mode
-        return render_error(UnknownToolError(f"unknown tool in {mode} mode: {name}"))
+        return render_error(UnknownToolError(f"unknown tool in {mode} mode: {name}")), True
     except WorksectionError as exc:
         logger.warning("tool %s failed: %s", name, type(exc).__name__)
-        return render_error(exc)
+        return render_error(exc), True
     except Exception as exc:  # surfaced to the client as a text block, not swallowed
         logger.exception("tool %s raised an unexpected error", name)
-        return render_error(exc)
-    return render_result(result, context.offloader)
+        return render_error(exc), True
+    return render_result(result, context.offloader), False
+
+
+async def call_tool_payload(
+    context: ToolContext, name: str, arguments: Mapping[str, Any] | None
+) -> list[types.TextContent]:
+    """Run one tool, converting every failure into a structured text block."""
+    return (await run_tool(context, name, arguments))[0]
 
 
 async def list_resources_payload(context: ToolContext) -> list[types.Resource]:
@@ -91,7 +97,7 @@ def build_server(context: ToolContext) -> Server[Any]:
     """Create the MCP server bound to a tool context.
 
     Tool listing and dispatch live in ``list_tools_payload`` and
-    ``call_tool_payload`` above; these callbacks just satisfy the lowlevel
+    ``run_tool`` above; these callbacks just satisfy the lowlevel
     server's request/response envelopes around them.
     """
 
@@ -101,9 +107,9 @@ def build_server(context: ToolContext) -> Server[Any]:
         return types.ListToolsResult(tools=await list_tools_payload(context))
 
     async def _on_call_tool(_ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
-        blocks = await call_tool_payload(context, params.name, params.arguments)
+        blocks, failed = await run_tool(context, params.name, params.arguments)
         content: list[types.ContentBlock] = [block for block in blocks]
-        return types.CallToolResult(content=content)
+        return types.CallToolResult(content=content, is_error=failed)
 
     async def _on_list_resources(
         _ctx: Any, _params: types.PaginatedRequestParams | None
@@ -149,7 +155,6 @@ async def create_context(settings: Settings) -> ToolContext:
     if settings.backend == "web":
         web = WebOperations(
             WebClient(SessionStore(settings), timeout=settings.request_timeout_seconds),
-            ZoneInfo(settings.worksection_timezone),
             settings.file_workspace_dir,
         )
     return ToolContext(

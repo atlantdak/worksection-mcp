@@ -1,5 +1,8 @@
 # worksection-mcp
 
+[![CI](https://github.com/atlantdak/worksection-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/atlantdak/worksection-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A Model Context Protocol (MCP) server for the [Worksection](https://worksection.com)
 project-management service. It speaks MCP over stdio, so any MCP-capable client can drive
 Worksection projects, tasks, subtasks, comments, files and more.
@@ -13,6 +16,12 @@ One install covers everyone:
   and it stays signed in.
 
 The server picks the mode from what you configure.
+
+> This is an independent project, not affiliated with or endorsed by Worksection.
+
+**Status: beta.** Web mode has been used on a real account. The API modes are covered by
+tests but have not been confirmed on a live account yet; see
+[API limitations](docs/API-LIMITATIONS.md). Reports from people with API access are welcome.
 
 ## Requirements
 
@@ -32,7 +41,7 @@ The server picks the mode from what you configure.
      "mcpServers": {
        "worksection": {
          "command": "uvx",
-         "args": ["--from", "git+https://github.com/atlantdak/worksection-mcp.git", "worksection-mcp"],
+         "args": ["--from", "git+https://github.com/atlantdak/worksection-mcp.git@v0.2.0", "worksection-mcp"],
          "env": {
            "WORKSECTION_ACCOUNT": "your-account"
          }
@@ -41,7 +50,15 @@ The server picks the mode from what you configure.
    }
    ```
 
-   `your-account` is the first part of `https://your-account.worksection.com`.
+   `your-account` is the first part of `https://your-account.worksection.com`. To update
+   later, change `v0.2.0` to a newer [release](https://github.com/atlantdak/worksection-mcp/releases).
+
+   In Claude Code the same is one command:
+
+   ```bash
+   claude mcp add worksection --scope user --env WORKSECTION_ACCOUNT=your-account -- \
+     uvx --from git+https://github.com/atlantdak/worksection-mcp.git@v0.2.0 worksection-mcp
+   ```
 
 2. **Have an admin API key?** Add `"WORKSECTION_API_KEY": "your-key"` next to the account.
    For OAuth2, see [Authentication](#authentication--three-modes). Without either, leave it
@@ -64,15 +81,16 @@ uv run worksection-mcp
 ```
 
 No output and no error means it's working — it's now waiting on stdio for
-an MCP client to connect. Credentials can also go in a local `.env` file,
-see `.env.example`. To use a local clone from an MCP client config instead
+an MCP client to connect. To use a local clone from an MCP client config instead
 of `uvx`, replace `command`/`args` above with
 `"command": "uv", "args": ["--directory", "/absolute/path/to/worksection-mcp", "run", "worksection-mcp"]`.
 
 ## Configuration
 
-All settings are read from environment variables (or a local `.env` file — see
-`.env.example`). None have a prefix.
+All settings are read from environment variables, or from `~/.worksection-mcp/.env` (start
+from [`.env.example`](.env.example)). A `.env` in the current directory is not read: the
+server runs inside whatever project is open, and that project must not change its settings.
+None of the names have a prefix.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -83,7 +101,6 @@ All settings are read from environment variables (or a local `.env` file — see
 | `OAUTH_CLIENT_SECRET` | _(unset)_ | OAuth2 application client secret (oauth mode) |
 | `OAUTH_REDIRECT_PORT` | `18030` | Loopback port the login listener binds to; `0` picks a free ephemeral port |
 | `FERNET_KEY` | _(unset)_ | Key used to encrypt stored OAuth tokens (oauth mode) |
-| `WORKSECTION_TIMEZONE` | `Europe/Kyiv` | Time zone of the account, used to read dates in web mode |
 | `ALLOW_DESTRUCTIVE_OPERATIONS` | `false` | Registers `delete_task`, `delete_comment`, `delete_costs` and `remove_relation` when `true` |
 | `FILE_WORKSPACE_DIR` | _(unset)_ | Absolute path to the only directory files may be read from, or saved to in web mode |
 | `STATE_DIR` | `~/.worksection-mcp` | Where tokens, the web session, certificates, cache and offloaded responses are stored |
@@ -159,7 +176,8 @@ WORKSECTION_ACCOUNT=your-account
 The first call opens a browser window. You can also open it yourself:
 
 ```bash
-uvx --from git+https://github.com/atlantdak/worksection-mcp.git worksection-mcp login
+WORKSECTION_ACCOUNT=your-account \
+  uvx --from git+https://github.com/atlantdak/worksection-mcp.git@v0.2.0 worksection-mcp login
 ```
 
 The password and the second factor are typed into Worksection's own page. The server
@@ -299,6 +317,11 @@ uv run python scripts/preflight.py
 Known quirks and undocumented behaviour of the upstream Worksection API, and how
 each was verified, are tracked in [`docs/API-LIMITATIONS.md`](docs/API-LIMITATIONS.md).
 
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the setup, the checks and the rules the code
+keeps. Changes between versions are in [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Security
 
 See [`SECURITY.md`](SECURITY.md) for the project's security posture and how to
@@ -316,4 +339,4 @@ implementation, not a fork of any of them.
 
 ## Licence
 
-MIT
+[MIT](LICENSE)
