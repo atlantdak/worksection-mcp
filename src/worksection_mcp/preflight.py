@@ -25,7 +25,17 @@ def check_configuration(settings: Settings) -> list[CheckResult]:
         CheckResult("auth_mode", True, f"using {settings.auth_mode} mode"),
     ]
 
-    if settings.auth_mode == "admin_key":
+    if settings.auth_mode == "web":
+        results.append(CheckResult("account", True, settings.account_url))
+        signed_in = (settings.state_dir / "session.json").is_file()
+        results.append(
+            CheckResult(
+                "sign_in",
+                True,
+                "saved" if signed_in else "not signed in yet; run `worksection-mcp login`",
+            )
+        )
+    elif settings.auth_mode == "admin_key":
         results.append(
             CheckResult("account", True, f"account slug '{settings.worksection_account}' set")
         )

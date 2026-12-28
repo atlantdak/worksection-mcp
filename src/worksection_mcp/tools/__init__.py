@@ -21,6 +21,7 @@ from worksection_mcp.tools import (
     tags,
     tasks,
     timers,
+    web_tools,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "tags",
     "tasks",
     "timers",
+    "web_tools",
 ]

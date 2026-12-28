@@ -1,24 +1,73 @@
 # worksection-mcp
 
 A Model Context Protocol (MCP) server for the [Worksection](https://worksection.com)
-project-management API. It speaks MCP over stdio, so any MCP-capable client can drive
-Worksection projects, tasks, subtasks, comments, tags, people, time tracking, files,
-search and reporting through a consistent set of tools.
+project-management service. It speaks MCP over stdio, so any MCP-capable client can drive
+Worksection projects, tasks, subtasks, comments, files and more.
+
+One install covers everyone:
+
+- **You have API access** (an admin key or an OAuth2 application): the server uses the
+  official API and offers every tool, including time tracking and reports.
+- **You do not** (it depends on the plan, and only an administrator can turn it on): the
+  server works through your ordinary web sign-in. You sign in once in a browser window,
+  and it stays signed in.
+
+The server picks the mode from what you configure.
 
 ## Requirements
 
 - Python 3.11+
 - [`uv`](https://docs.astral.sh/uv/)
-- A Worksection account, with either an admin API key or an OAuth2 application
+- A Worksection account. API access is optional
+- For web mode: Google Chrome or Microsoft Edge
 
-## Install
+## Quick start
+
+1. **Point your MCP client at it — no clone needed.** `uv`'s `uvx` (the
+   Python equivalent of `npx`) fetches and runs the server straight from
+   this repository. For Claude Desktop or Claude Code, add:
+
+   ```json
+   {
+     "mcpServers": {
+       "worksection": {
+         "command": "uvx",
+         "args": ["--from", "git+https://github.com/atlantdak/worksection-mcp.git", "worksection-mcp"],
+         "env": {
+           "WORKSECTION_ACCOUNT": "your-account"
+         }
+       }
+     }
+   }
+   ```
+
+   `your-account` is the first part of `https://your-account.worksection.com`.
+
+2. **Have an admin API key?** Add `"WORKSECTION_API_KEY": "your-key"` next to the account.
+   For OAuth2, see [Authentication](#authentication--three-modes). Without either, leave it
+   as it is.
+
+3. Restart the client, then ask it to list your Worksection projects. Without API access a
+   browser window opens: sign in there as usual and repeat the request.
+
+### Running it standalone / hacking on the code
+
+To run it directly from a terminal, or to modify the code:
 
 ```bash
 git clone https://github.com/atlantdak/worksection-mcp.git
 cd worksection-mcp
 uv sync
+export WORKSECTION_ACCOUNT=your-account   # the slug in https://your-account.worksection.com
+export WORKSECTION_API_KEY=your-key
 uv run worksection-mcp
 ```
+
+No output and no error means it's working — it's now waiting on stdio for
+an MCP client to connect. Credentials can also go in a local `.env` file,
+see `.env.example`. To use a local clone from an MCP client config instead
+of `uvx`, replace `command`/`args` above with
+`"command": "uv", "args": ["--directory", "/absolute/path/to/worksection-mcp", "run", "worksection-mcp"]`.
 
 ## Configuration
 
@@ -27,16 +76,17 @@ All settings are read from environment variables (or a local `.env` file — see
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `AUTH_MODE` | `admin_key` | `admin_key` (no browser flow) or `oauth` (per-user browser login) |
-| `WORKSECTION_ACCOUNT` | _(empty)_ | Bare account slug from `https://<slug>.worksection.com` (admin_key mode) |
+| `AUTH_MODE` | `auto` | `auto` uses `admin_key` when an API key is set, else `oauth` when an OAuth client id is set, else `web`. Set one of the three to force it |
+| `WORKSECTION_ACCOUNT` | _(empty)_ | Bare account slug from `https://<slug>.worksection.com` (admin_key and web modes) |
 | `WORKSECTION_API_KEY` | _(empty)_ | Admin API key (admin_key mode) |
 | `OAUTH_CLIENT_ID` | _(unset)_ | OAuth2 application client id (oauth mode) |
 | `OAUTH_CLIENT_SECRET` | _(unset)_ | OAuth2 application client secret (oauth mode) |
 | `OAUTH_REDIRECT_PORT` | `18030` | Loopback port the login listener binds to; `0` picks a free ephemeral port |
 | `FERNET_KEY` | _(unset)_ | Key used to encrypt stored OAuth tokens (oauth mode) |
-| `ALLOW_DESTRUCTIVE_OPERATIONS` | `false` | Registers `delete_task`, `delete_comment` and `delete_costs` when `true` |
-| `FILE_WORKSPACE_DIR` | _(unset)_ | Absolute path to the only directory `upload_file` may read from |
-| `STATE_DIR` | `~/.worksection-mcp` | Where tokens, certificates, cache and offloaded responses are stored |
+| `WORKSECTION_TIMEZONE` | `Europe/Kyiv` | Time zone of the account, used to read dates in web mode |
+| `ALLOW_DESTRUCTIVE_OPERATIONS` | `false` | Registers `delete_task`, `delete_comment`, `delete_costs` and `remove_relation` when `true` |
+| `FILE_WORKSPACE_DIR` | _(unset)_ | Absolute path to the only directory files may be read from, or saved to in web mode |
+| `STATE_DIR` | `~/.worksection-mcp` | Where tokens, the web session, certificates, cache and offloaded responses are stored |
 | `REQUEST_TIMEOUT_SECONDS` | `30` | HTTP request timeout |
 | `MAX_RETRIES` | `3` | Retry attempts for retryable HTTP failures |
 | `RATE_LIMIT_RPS` | `3` | Outbound request rate limit |
@@ -45,7 +95,7 @@ All settings are read from environment variables (or a local `.env` file — see
 | `OFFLOAD_THRESHOLD_BYTES` | `50000` | Responses larger than this are written to disk instead of returned inline |
 | `LOG_LEVEL` | `INFO` | Standard Python logging level |
 
-## Authentication — two modes
+## Authentication — three modes
 
 ### Admin API key (recommended for a single user)
 
@@ -91,10 +141,46 @@ mode — you complete the 2FA prompt in the browser exactly as you normally woul
 Nothing in this server touches, stores or bypasses your second factor. For a fully
 non-interactive setup, use admin API key mode, which needs no browser login at all.
 
+**"Connected" in your MCP client is not the same as "logged in."** A client's
+connection status (e.g. Claude Code's `/mcp` list) reflects whether the stdio
+process started and speaks MCP — it says nothing about Worksection login,
+which in OAuth mode is a separate, explicit step. Call the `auth_status` tool
+(or just ask your assistant) to check whether you're actually logged in; if
+not, it will report that and point you at `worksection_login`.
+
+### Web sign-in (no API access needed)
+
+Set only the account:
+
+```bash
+WORKSECTION_ACCOUNT=your-account
+```
+
+The first call opens a browser window. You can also open it yourself:
+
+```bash
+uvx --from git+https://github.com/atlantdak/worksection-mcp.git worksection-mcp login
+```
+
+The password and the second factor are typed into Worksection's own page. The server
+keeps only the session cookies, readable by your user alone.
+
+- **It stays signed in.** Worksection ends a session after 30 days without contact. The
+  server makes contact when it starts and every 6 hours while it runs. A new sign-in is
+  needed after 30 days without use, a password change, or "log out from all accounts".
+- **It can do what you can do on the site**, with your rights and no more.
+- **Changes are silent** unless `notify` is set, and are reported only after the task has
+  been read again and shows them.
+- **It is unofficial.** This mode sends the same requests as the Worksection site. If the
+  site changes, the server stops with an error instead of guessing. Prefer the API if you
+  have it.
+- **Not available:** time tracking, reports, tags management, creating projects.
+
 ## Safety: destructive operations
 
 `ALLOW_DESTRUCTIVE_OPERATIONS` defaults to `false`. While it is `false`, the
-destructive tools — `delete_task`, `delete_comment` and `delete_costs` — are not even
+destructive tools — `delete_task`, `delete_comment`, `delete_costs` and, in web mode,
+`remove_relation` — are not even
 listed to the connected client; they simply don't exist as far as the client can see.
 When it is set to `true`, they become available, and each additionally requires the
 caller to pass `confirm: true` before it will run. This two-layer guard exists
@@ -108,7 +194,8 @@ No tool accepts an arbitrary filesystem path. `upload_file` takes either inline
 base64 content or the name of a file inside the configured `FILE_WORKSPACE_DIR` —
 any path outside that directory, including via traversal or symlinks, is rejected.
 `download_file` returns attachment content inline as base64, capped at a maximum
-size, and never writes anything to disk.
+size. In web mode it can also save the file, only into `FILE_WORKSPACE_DIR` and never over
+an existing file.
 
 ## Large responses
 
@@ -118,27 +205,24 @@ returned inline. The tool call instead gets back a summary containing a
 bounded chunks with the `read_offloaded_response` tool, or fetched directly as an
 MCP resource.
 
-## Client configuration
+## Tools in web mode
 
-Example configuration for an MCP client, using admin API key mode:
+Actions that exist in both modes have the same names; their parameters differ, because the
+site needs only a task id.
 
-```json
-{
-  "mcpServers": {
-    "worksection": {
-      "command": "uv",
-      "args": ["--directory", "/absolute/path/to/worksection-mcp", "run", "worksection-mcp"],
-      "env": {
-        "AUTH_MODE": "admin_key",
-        "WORKSECTION_ACCOUNT": "your-account",
-        "WORKSECTION_API_KEY": "your-key"
-      }
-    }
-  }
-}
-```
+| Tool | Description |
+|---|---|
+| `get_projects`, `get_tasks`, `get_task` | Read projects and tasks, with files, links, subtasks and comments. |
+| `get_options` | Valid statuses, labels, people and priorities. |
+| `create_task`, `create_subtask`, `update_task` | Title, description, status, priority, labels, dates, assignee. |
+| `complete_task`, `reopen_task`, `move_task` | Close, reopen, or move a task to another project or parent. |
+| `post_comment`, `update_comment` | Write and correct comments. |
+| `set_subscribers`, `add_relation` | Subscribers and links between tasks. |
+| `upload_file`, `download_file`, `list_workspace_files` | Files of a task. |
+| `delete_task`, `delete_comment`, `remove_relation` (destructive) | Need `ALLOW_DESTRUCTIVE_OPERATIONS=true` and `confirm=true`. |
+| `auth_status`, `worksection_login`, `worksection_logout`, `health_check`, `validate_configuration`, `read_offloaded_response` | The server itself. |
 
-## Tools
+## Tools with API access
 
 | Tool | Description |
 |---|---|

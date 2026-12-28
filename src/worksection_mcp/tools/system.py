@@ -26,6 +26,7 @@ class NoArguments(BaseModel):
         "startup check. Contacts no external service and never returns secret values."
     ),
     input_model=NoArguments,
+    backends=("api", "web"),
 )
 async def validate_configuration(context: ToolContext, _args: NoArguments) -> dict[str, Any]:
     results = check_configuration(context.settings)
@@ -43,10 +44,11 @@ async def validate_configuration(context: ToolContext, _args: NoArguments) -> di
 @tool(
     name="health_check",
     description=(
-        "Verify that the configured credentials can reach the Worksection API. "
+        "Verify that the configured credentials or web sign-in can reach Worksection. "
         "Returns a status report instead of raising when the call fails."
     ),
     input_model=NoArguments,
+    backends=("api", "web"),
 )
 async def health_check(context: ToolContext, _args: NoArguments) -> dict[str, Any]:
     report: dict[str, Any] = {
@@ -56,6 +58,9 @@ async def health_check(context: ToolContext, _args: NoArguments) -> dict[str, An
         "detail": "",
     }
     try:
+        if context.web is not None:
+            await context.web.client.ready(max_age=0)
+            return {**report, "api_reachable": True, "detail": "signed in through the web app"}
         await context.client.call(api_actions.GET_PROJECTS)
     except Exception as exc:  # reported to the caller, not propagated
         report["detail"] = f"{type(exc).__name__}: {exc}"
@@ -79,6 +84,7 @@ class ReadOffloadedInput(BaseModel):
         "Use the resource_uri and total_chunks from the offload summary."
     ),
     input_model=ReadOffloadedInput,
+    backends=("api", "web"),
 )
 async def read_offloaded_response(context: ToolContext, args: ReadOffloadedInput) -> dict[str, Any]:
     if context.offloader is None:
