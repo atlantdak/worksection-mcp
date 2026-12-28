@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import stat
+import sys
 from pathlib import Path
 
 import httpx
@@ -123,7 +124,8 @@ async def test_renewed_cookie_is_saved_for_the_owner_only(tmp_path: Path) -> Non
     client = _client(FakeSite(), tmp_path)
     await client.ready()
     assert client.store.load()["cookies"] == {"usid": "fresh", "lang": "2"}
-    assert stat.S_IMODE(client.store.path.stat().st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no such modes; the user profile protects the file
+        assert stat.S_IMODE(client.store.path.stat().st_mode) == 0o600
 
 
 async def test_cookie_of_an_ended_session_never_replaces_ours(tmp_path: Path) -> None:

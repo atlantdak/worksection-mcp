@@ -39,6 +39,9 @@ assumption; nothing here relies on the client or the model behaving well.
   files can act as you in Worksection. `worksection_logout` deletes both.
   The password and the second factor are typed into Worksection's own page
   and are never read. Cookies are sent only to the configured account.
+- On **Windows** the `0600` and `0700` modes have no effect. There the files
+  are protected only by the access rules of your user profile folder, so keep
+  `STATE_DIR` inside it.
 - Secrets are never intentionally logged. Logging goes to stderr through a
   filter that redacts known secret values as a backstop, not as the
   primary control — call sites are expected not to log settings objects or
