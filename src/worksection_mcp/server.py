@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import mcp.types as types
 from mcp.server.lowlevel import Server
@@ -21,6 +22,9 @@ from worksection_mcp.logging_setup import configure_logging, get_logger
 from worksection_mcp.offload import ResponseOffloader
 from worksection_mcp.serialization import render_error, render_result
 from worksection_mcp.tooling import ToolContext, dispatch, enabled_tool_specs
+from worksection_mcp.web.client import WebClient, keep_signed_in
+from worksection_mcp.web.operations import WebOperations
+from worksection_mcp.web.store import SessionStore
 
 logger = get_logger("server")
 
@@ -50,7 +54,8 @@ async def call_tool_payload(
     try:
         result = await dispatch(context, name, arguments)
     except KeyError:
-        return render_error(UnknownToolError(f"unknown tool: {name}"))
+        mode = context.settings.auth_mode
+        return render_error(UnknownToolError(f"unknown tool in {mode} mode: {name}"))
     except WorksectionError as exc:
         logger.warning("tool %s failed: %s", name, type(exc).__name__)
         return render_error(exc)
@@ -140,6 +145,13 @@ async def create_context(settings: Settings) -> ToolContext:
         threshold_bytes=settings.offload_threshold_bytes,
         chunk_bytes=settings.offload_chunk_bytes,
     )
+    web = None
+    if settings.backend == "web":
+        web = WebOperations(
+            WebClient(SessionStore(settings), timeout=settings.request_timeout_seconds),
+            ZoneInfo(settings.worksection_timezone),
+            settings.file_workspace_dir,
+        )
     return ToolContext(
         settings=settings,
         client=client,
@@ -147,6 +159,7 @@ async def create_context(settings: Settings) -> ToolContext:
         cache=cache,
         file_cache=file_cache,
         offloader=offloader,
+        web=web,
     )
 
 
@@ -157,10 +170,15 @@ async def run_stdio(settings: Settings | None = None) -> None:
     context = await create_context(resolved)
     server = build_server(context)
     logger.info("starting %s in %s mode", SERVER_NAME, resolved.auth_mode)
+    keeper = asyncio.create_task(keep_signed_in(context.web.client)) if context.web else None
     try:
         async with stdio_server() as (read_stream, write_stream):
             await server.run(read_stream, write_stream, server.create_initialization_options())
     finally:
+        if keeper is not None:
+            keeper.cancel()
+        if context.web is not None:
+            await context.web.client.close()
         await context.client.aclose()
 
 

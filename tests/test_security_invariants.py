@@ -17,7 +17,7 @@ from worksection_mcp.tooling import all_tool_specs, enabled_tool_specs
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "worksection_mcp"
 SOURCES = sorted(SRC.rglob("*.py"))
-EXPECTED_DESTRUCTIVE = {"delete_task", "delete_comment", "delete_costs"}
+EXPECTED_DESTRUCTIVE = {"delete_task", "delete_comment", "delete_costs", "remove_relation"}
 
 # The naming convention every destructive tool in this codebase actually
 # follows (delete_task, delete_comment, delete_costs), plus the near

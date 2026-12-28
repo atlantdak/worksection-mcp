@@ -11,8 +11,8 @@ short-lived, loopback-only listener used during interactive OAuth login
 This document describes the threat model the server was designed against
 and the mitigations built into the code. It is based on design review and
 the project's own test suite, not on a formal security audit or any
-real-world attack. The server has not been run against live production
-credentials or a production Worksection account.
+real-world attack. API modes have not been run against live production
+credentials. Web mode has been tried on a real account.
 
 ## Trust boundary
 
@@ -33,6 +33,12 @@ assumption; nothing here relies on the client or the model behaving well.
   written `0600` inside a `0700` directory, using a restrictive umask for
   every intermediate write so no partial state is ever world- or
   group-readable.
+- **Web mode** keeps the session cookies in `session.json`, written `0600`
+  inside a `0700` directory, and the browser profile of the sign-in window
+  next to it. They are **not encrypted**: anyone who can read your user's
+  files can act as you in Worksection. `worksection_logout` deletes both.
+  The password and the second factor are typed into Worksection's own page
+  and are never read. Cookies are sent only to the configured account.
 - Secrets are never intentionally logged. Logging goes to stderr through a
   filter that redacts known secret values as a backstop, not as the
   primary control — call sites are expected not to log settings objects or
@@ -41,7 +47,7 @@ assumption; nothing here relies on the client or the model behaving well.
 ## Destructive operations
 
 Tools that permanently delete data (for example, deleting a task, a
-comment, or a cost entry) are:
+comment, or a cost entry), or remove a link between tasks, are:
 
 - **off by default** — gated behind `ALLOW_DESTRUCTIVE_OPERATIONS=true`;
 - **hidden from `list_tools`** when disabled, so a client never even sees
@@ -64,7 +70,9 @@ No tool accepts an arbitrary path. File access is limited to two shapes:
   any `..` segment, symlinks, and anything that isn't a regular file
   inside that directory.
 - **Downloads** return file content inline as bytes, capped at a fixed
-  size limit, and never write to disk on the caller's behalf.
+  size limit. In web mode a caller may ask to save the file instead: it goes
+  only into `FILE_WORKSPACE_DIR`, under a name stripped of any path, and
+  never replaces an existing file.
 
 There is no code path that lets a tool argument name a file outside the
 configured workspace.

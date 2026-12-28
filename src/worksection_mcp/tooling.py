@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pydantic import BaseModel
 
-from worksection_mcp.config import Settings
+from worksection_mcp.config import Backend, Settings
 from worksection_mcp.errors import DestructiveOperationDisabled
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle guard
@@ -22,6 +22,7 @@ if TYPE_CHECKING:  # pragma: no cover - import cycle guard
     from worksection_mcp.cache.session_cache import SessionCache
     from worksection_mcp.http.client import WorksectionClient
     from worksection_mcp.offload import ResponseOffloader
+    from worksection_mcp.web.operations import WebOperations
 
 
 @dataclass
@@ -34,6 +35,7 @@ class ToolContext:
     cache: SessionCache | None = None
     file_cache: FileCache | None = None
     offloader: ResponseOffloader | None = None
+    web: WebOperations | None = None
 
 
 ToolHandler: TypeAlias = Callable[[ToolContext, Any], Awaitable[Any]]
@@ -53,7 +55,8 @@ class ToolSpec:
         return self.input_model.model_json_schema()
 
 
-_REGISTRY: dict[str, ToolSpec] = {}
+# The same name may mean one tool over the API and another over the web app.
+_REGISTRY: dict[tuple[Backend, str], ToolSpec] = {}
 
 
 def tool(
@@ -62,19 +65,21 @@ def tool(
     description: str,
     input_model: type[BaseModel],
     destructive: bool = False,
+    backends: tuple[Backend, ...] = ("api",),
 ) -> Callable[[ToolHandler], ToolHandler]:
     """Register a handler under ``name``. Returns the handler unchanged."""
 
     def decorator(handler: ToolHandler) -> ToolHandler:
-        if name in _REGISTRY:
+        if any((backend, name) in _REGISTRY for backend in backends):
             raise ValueError(f"tool {name!r} is already registered")
-        _REGISTRY[name] = ToolSpec(
+        spec = ToolSpec(
             name=name,
             description=description,
             input_model=input_model,
             handler=handler,
             destructive=destructive,
         )
+        _REGISTRY.update({(backend, name): spec for backend in backends})
         return handler
 
     return decorator
@@ -85,26 +90,28 @@ def clear_registry() -> None:
     _REGISTRY.clear()
 
 
-def all_tool_specs() -> list[ToolSpec]:
-    return [_REGISTRY[name] for name in sorted(_REGISTRY)]
+def all_tool_specs(backend: Backend | None = None) -> list[ToolSpec]:
+    """Every registered tool, or only those of one backend, sorted by name."""
+    found = {id(spec): spec for key, spec in _REGISTRY.items() if backend in (None, key[0])}
+    return sorted(found.values(), key=lambda spec: spec.name)
 
 
 def enabled_tool_specs(settings: Settings) -> list[ToolSpec]:
-    """Specs a client may see, honouring ALLOW_DESTRUCTIVE_OPERATIONS."""
+    """Specs a client may see in this mode, honouring ALLOW_DESTRUCTIVE_OPERATIONS."""
     return [
         spec
-        for spec in all_tool_specs()
+        for spec in all_tool_specs(settings.backend)
         if settings.allow_destructive_operations or not spec.destructive
     ]
 
 
-def get_tool_spec(name: str) -> ToolSpec:
-    return _REGISTRY[name]
+def get_tool_spec(name: str, backend: Backend = "api") -> ToolSpec:
+    return _REGISTRY[backend, name]
 
 
 async def dispatch(context: ToolContext, name: str, arguments: Mapping[str, Any] | None) -> Any:
     """Validate arguments against the tool's model and run its handler."""
-    spec = get_tool_spec(name)
+    spec = get_tool_spec(name, context.settings.backend)
     if spec.destructive and not context.settings.allow_destructive_operations:
         raise DestructiveOperationDisabled(name)
     args = spec.input_model.model_validate(dict(arguments or {}))
