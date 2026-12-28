@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
+from worksection_mcp.errors import ConfigurationError
+
 
 @dataclass(frozen=True)
 class PreparedRequest:
@@ -14,6 +16,15 @@ class PreparedRequest:
     url: str
     params: dict[str, str] = field(default_factory=dict)
     headers: dict[str, str] = field(default_factory=dict)
+
+
+class NoApiAuth:
+    """Stands in for API credentials in web mode, where API calls are not available."""
+
+    mode = "web"
+
+    async def prepare(self, action: str, page: str, params: Mapping[str, str]) -> PreparedRequest:
+        raise ConfigurationError(f"{action} needs API access, which web mode does not use")
 
 
 @runtime_checkable

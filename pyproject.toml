@@ -1,7 +1,7 @@
 [project]
 name = "worksection-mcp"
 version = "0.1.0"
-description = "Model Context Protocol server for the Worksection project management API"
+description = "Model Context Protocol server for Worksection, over its API or an ordinary web sign-in"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
@@ -21,6 +21,9 @@ dependencies = [
     "pydantic>=2.6",
     "pydantic-settings>=2.2",
     "cryptography>=42.0",
+    "beautifulsoup4>=4.13",
+    "playwright>=1.45",
+    "tzdata>=2024.1 ; sys_platform == 'win32'",
 ]
 
 [project.urls]

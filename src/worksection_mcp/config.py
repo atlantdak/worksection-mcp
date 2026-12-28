@@ -11,13 +11,15 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from worksection_mcp.errors import ConfigurationError
 
-AuthMode = Literal["admin_key", "oauth"]
+AuthMode = Literal["auto", "admin_key", "oauth", "web"]
+Backend = Literal["api", "web"]
 
 ACCOUNT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 MCP_RESPONSE_CAP_BYTES = 1_000_000
@@ -33,7 +35,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    auth_mode: AuthMode = "admin_key"
+    # "auto" is replaced during validation by the mode the other settings call for.
+    auth_mode: AuthMode = "auto"
 
     worksection_account: str = ""
     worksection_api_key: SecretStr | None = None
@@ -50,6 +53,9 @@ class Settings(BaseSettings):
     fernet_key: SecretStr | None = None
 
     state_dir: Path = Path.home() / ".worksection-mcp"
+
+    # Used in web mode, where the site sends dates as moments in the account's time zone.
+    worksection_timezone: str = "Europe/Kyiv"
 
     allow_destructive_operations: bool = False
     file_workspace_dir: Path | None = None
@@ -78,6 +84,15 @@ class Settings(BaseSettings):
             )
         return normalised
 
+    @field_validator("worksection_timezone")
+    @classmethod
+    def _validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (KeyError, ValueError, OSError):
+            raise ValueError("WORKSECTION_TIMEZONE must be a name such as Europe/Kyiv") from None
+        return value
+
     @field_validator("log_level")
     @classmethod
     def _validate_log_level(cls, value: str) -> str:
@@ -94,7 +109,17 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validate_combination(self) -> Settings:
         problems: list[str] = []
-        if self.auth_mode == "admin_key":
+        if self.auth_mode == "auto":
+            if self.worksection_api_key is not None and self.worksection_api_key.get_secret_value():
+                self.auth_mode = "admin_key"
+            else:
+                self.auth_mode = "oauth" if self.oauth_client_id else "web"
+        if self.auth_mode == "web":
+            if not self.worksection_account:
+                problems.append(
+                    "WORKSECTION_ACCOUNT is required: the 'acme' of https://acme.worksection.com"
+                )
+        elif self.auth_mode == "admin_key":
             if not self.worksection_account:
                 problems.append("WORKSECTION_ACCOUNT is required in admin_key mode")
             if self.worksection_api_key is None:
@@ -120,8 +145,17 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def backend(self) -> Backend:
+        """Which set of tools applies: the official API, or the web app."""
+        return "web" if self.auth_mode == "web" else "api"
+
+    @property
+    def account_url(self) -> str:
+        return f"https://{self.worksection_account}.worksection.com"
+
+    @property
     def admin_api_base_url(self) -> str:
-        return f"https://{self.worksection_account}.worksection.com/api/admin/v2/"
+        return f"{self.account_url}/api/admin/v2/"
 
     @property
     def api_base_url(self) -> str:

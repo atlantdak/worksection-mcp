@@ -121,6 +121,7 @@ async def download_file(context: ToolContext, args: DownloadFileInput) -> dict[s
         "Returns an empty list when FILE_WORKSPACE_DIR is not set."
     ),
     input_model=NoArguments,
+    backends=("api", "web"),
 )
 async def list_workspace_files(context: ToolContext, _args: NoArguments) -> dict[str, Any]:
     workspace = context.settings.file_workspace_dir
@@ -135,9 +136,9 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 
-class UploadFileInput(BaseModel):
-    project_id: int = Field(gt=0, description="Project the task belongs to.")
-    task_id: int = Field(gt=0, description="Task to attach the file to.")
+class FileSource(BaseModel):
+    """One file: inline base64 content, or a name inside the workspace directory."""
+
     filename: str | None = Field(
         default=None,
         description="Name to store the file under. Required with content_base64.",
@@ -152,7 +153,7 @@ class UploadFileInput(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _exactly_one_source(self) -> UploadFileInput:
+    def _exactly_one_source(self) -> FileSource:
         inline = self.content_base64 is not None
         from_workspace = self.workspace_filename is not None
         if inline == from_workspace:
@@ -175,6 +176,23 @@ class UploadFileInput(BaseModel):
                 raise ValueError(f"file exceeds the {MAX_UPLOAD_BYTES} byte upload limit")
         return self
 
+    def read(self, workspace: Path | None) -> tuple[str, bytes]:
+        """The name to store the file under, and its content."""
+        if self.content_base64 is not None:
+            return self.filename or "upload.bin", base64.b64decode(
+                self.content_base64, validate=True
+            )
+        resolved = resolve_within_workspace(self.workspace_filename or "", workspace)
+        content = resolved.read_bytes()
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise ValueError(f"file exceeds the {MAX_UPLOAD_BYTES} byte upload limit")
+        return self.filename or resolved.name, content
+
+
+class UploadFileInput(FileSource):
+    project_id: int = Field(gt=0, description="Project the task belongs to.")
+    task_id: int = Field(gt=0, description="Task to attach the file to.")
+
 
 @tool(
     name="upload_file",
@@ -185,18 +203,7 @@ class UploadFileInput(BaseModel):
     input_model=UploadFileInput,
 )
 async def upload_file(context: ToolContext, args: UploadFileInput) -> Any:
-    if args.content_base64 is not None:
-        name = args.filename or "upload.bin"
-        content = base64.b64decode(args.content_base64, validate=True)
-    else:
-        resolved = resolve_within_workspace(
-            args.workspace_filename or "", context.settings.file_workspace_dir
-        )
-        content = resolved.read_bytes()
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise ValueError(f"file exceeds the {MAX_UPLOAD_BYTES} byte upload limit")
-        name = args.filename or resolved.name
-
+    name, content = args.read(context.settings.file_workspace_dir)
     return await context.client.call(
         api_actions.UPLOAD_FILE,
         page=task_page(args.project_id, args.task_id),
