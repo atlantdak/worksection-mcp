@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ def test_missing_workspace_dir_is_reported_but_not_fatal(tmp_path: Path) -> None
     assert "does not exist" in workspace.detail
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX modes")
 def test_state_dir_is_created_with_private_permissions(tmp_path: Path) -> None:
     state_dir = tmp_path / "state"
     check_configuration(_settings(state_dir=str(state_dir)))  # type: ignore[arg-type]
